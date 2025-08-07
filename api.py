@@ -10,6 +10,7 @@ import base64
 import os
 from os import path
 import helpers
+import backoff
 
 
 class API:
@@ -26,7 +27,7 @@ class API:
             self.login()
 
         with open(helpers.files[2], 'r') as openfile:
-            jr = json.loads(json.load(openfile))
+            jr = json.load(openfile)
             self.ID = jr.get('id')
             self.SEED = jr.get('seed')
             self.IMPERSONATE = jr.get('devices')[0].get('id')
@@ -81,9 +82,10 @@ class API:
         response = requests.post(url, headers=headers, json=self.CREDENTIALS)
         helpers.log(helpers.DEBUG, 'Login status: {}'.format(response.status_code))
 
-        
+
         with open(helpers.files[2], "w") as outfile:
-            outfile.write(json.dumps(response.text, indent=4))
+            json_data = response.json()
+            json.dump(json_data, outfile, indent=4)
 
 
     def getToken(self):
@@ -137,3 +139,14 @@ class API:
         response = requests.get(url, headers=headers)
 
         return response
+
+    @backoff.on_exception(backoff.expo, requests.exceptions.HTTPError)
+    def getEpg(self, start, channels):
+        start_ts = int(start.timestamp())
+        ENDPOINT = f'v1/epg/chunk/{start_ts}/assets/{",".join(map(str, channels))}'
+        url = self.API_URL + ENDPOINT
+
+        headers = self.getAuthHeaders(self.auth(ENDPOINT))
+        response = requests.get(url, headers=headers)
+        response.raise_for_status()
+        return response.json()
